@@ -1,0 +1,32 @@
+name: Build BerserkLang dylib
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile arm64 dylib
+        run: |
+          xcrun --sdk iphoneos clang \
+            -arch arm64 \
+            -miphoneos-version-min=15.0 \
+            -fobjc-arc \
+            -dynamiclib \
+            -Wl,-install_name,@rpath/BerserkLang.dylib \
+            -framework Foundation \
+            -framework UIKit \
+            BerserkLang.m \
+            -o BerserkLang.dylib
+          codesign --force --sign - BerserkLang.dylib
+
+      - name: Upload dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: BerserkLang-dylib
+          path: BerserkLang.dylib
