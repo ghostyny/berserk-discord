@@ -6,24 +6,40 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Compile arm64 dylib
+      - name: Install Theos and iOS Toolchain
         run: |
-          xcrun --sdk iphoneos clang \
-            -arch arm64 \
-            -miphoneos-version-min=15.0 \
-            -fobjc-arc \
-            -dynamiclib \
-            -Wl,-install_name,@rpath/BerserkLang.dylib \
-            -framework Foundation \
-            -framework UIKit \
-            BerserkLang.m \
-            -o BerserkLang.dylib
-          codesign --force --sign - BerserkLang.dylib
+          sudo apt-get update
+          sudo apt-get install -y libtinfo6
+          export THEOS=$HOME/theos
+          echo "THEOS=$THEOS" >> $GITHUB_ENV
+          git clone --recursive --depth=1 https://github.com/theos/theos.git "$THEOS"
+          curl -fsSL --retry 3 https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJf - -C "$THEOS/toolchain/"
+          "$THEOS/bin/install-sdk" iPhoneOS16.5
+
+      - name: Create Makefile and build dylib
+        run: |
+          cat << 'EOF' > Makefile
+          TARGET := iphone:clang:16.5:15.0
+          ARCHS := arm64
+
+          include $(THEOS)/makefiles/common.mk
+
+          LIBRARY_NAME = BerserkLang
+          BerserkLang_FILES = BerserkLang.m
+          BerserkLang_CFLAGS = -fobjc-arc
+          BerserkLang_FRAMEWORKS = Foundation UIKit
+          BerserkLang_INSTALL_PATH = @rpath
+
+          include $(THEOS_MAKE_PATH)/library.mk
+          EOF
+
+          make FINALPACKAGE=1
+          cp "$(find .theos/obj -name 'BerserkLang.dylib' | head -n 1)" ./BerserkLang.dylib
 
       - name: Upload dylib
         uses: actions/upload-artifact@v4
